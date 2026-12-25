@@ -19,12 +19,15 @@ maintained. Instead of WAHA plus a bot container of its own, Whatseerr 2.0 is a 
 **Seerr** means either flavour — [Overseerr](https://overseerr.dev) or
 [Jellyseerr](https://github.com/fallenbagel/jellyseerr); they share the webhook and API this uses.
 
-> [!NOTE]
-> **Credit.** The plugin is the work of **gunslingerkw**, published as
-> [`Alsharad/openwa-seerr-notify`](https://github.com/Alsharad/openwa-seerr-notify) under the MIT
-> licence. This repository is a copy of it under the Whatseerr name, with the original licence and
-> copyright kept intact. Ongoing development happens upstream — check there for anything newer than
-> what is released here, and report bugs in the plugin itself to its author.
+> [!IMPORTANT]
+> **Notifications only.** Whatseerr 2.0 sends you what Seerr reports — requests, approvals,
+> availability, failures and issues. It does **not** take requests over WhatsApp. The
+> `r <title>` search-and-request flow that [Whatseerr 1.x](https://github.com/SuFxGIT/whatseerr) had
+> is not here; requests are made in Seerr itself.
+>
+> Want it back? The code is MIT — fork it and build a request system on top. Do that **at your own
+> risk**: accepting commands means acting on inbound WhatsApp messages, and nothing here is designed,
+> reviewed or tested for that.
 
 | | |
 | --- | --- |
@@ -256,12 +259,18 @@ gh release view v<VERSION> --repo SuFxGIT/whatseerr-2.0 \
 - [SECURITY.md](./SECURITY.md) — what the plugin can do, what it exposes, and how to switch each off
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — build, layout, conventions
 - [CHANGELOG.md](./CHANGELOG.md)
-- [CREDITS.md](./CREDITS.md) — upstream, authorship and licence
 - [Whatseerr 1.x](https://github.com/SuFxGIT/whatseerr) — the retired WAHA-based bot
 
 ## Support
 
 If this saves you some time: <a href="https://buymeacoffee.com/sufx"><img src="assets/bmc.png" alt="Buy Me A Coffee" width="140"/></a>
+
+## Credits
+
+The `seerr-notify` plugin carried in this repository was written by **Alsharad** (`gunslingerkw`) and is
+used here under the MIT licence, with the original copyright intact.
+
+[OpenWA](https://github.com/rmyndharis/OpenWA), the gateway it runs inside, is by **rmyndharis**.
 
 ## Licence
 

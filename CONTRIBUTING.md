@@ -77,7 +77,9 @@ packaged artifact untouched does not need one.
 
 ## Releasing
 
-By hand.
+By hand. `manifest.json` names this repository, and the build bakes that in as the address the daily
+update check asks — so an install made from a release here is offered updates from here, and a newer
+build published anywhere else reaches nobody until it is released here under the same version number.
 
 ```bash
 npm run check
