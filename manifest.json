@@ -1,0 +1,202 @@
+{
+  "id": "seerr-notify",
+  "name": "Seerr Notifications",
+  "version": "1.22.1",
+  "type": "extension",
+  "main": "dist/index.js",
+  "description": "Deliver Seerr request and issue notifications over WhatsApp, formatted per recipient.",
+  "author": "gunslingerkw",
+  "license": "MIT",
+  "homepage": "https://github.com/Alsharad/openwa-seerr-notify",
+  "repository": "https://github.com/Alsharad/openwa-seerr-notify",
+  "keywords": [
+    "overseerr",
+    "jellyseerr",
+    "seerr",
+    "notifications",
+    "media",
+    "plex",
+    "jellyfin",
+    "openwa"
+  ],
+  "status": "beta",
+  "minOpenWAVersion": "0.8.16",
+  "testedOpenWAVersion": "0.23.1",
+  "sdkVersion": "1",
+  "permissions": [
+    "webhook:ingress",
+    "conversation:send",
+    "net:fetch",
+    "storage:use"
+  ],
+  "sessionScoped": true,
+  "sessions": [
+    "*"
+  ],
+  "net": {
+    "allow": [
+      "*"
+    ],
+    "allowConfigHosts": [
+      "seerrUrl"
+    ]
+  },
+  "ingress": [
+    {
+      "route": "seerr",
+      "mode": "async",
+      "verify": "core",
+      "maxBodyBytes": 262144,
+      "signature": {
+        "scheme": "shared-secret",
+        "header": "Authorization"
+      },
+      "response": {
+        "preflight": [
+          {
+            "type": "session-alive"
+          }
+        ],
+        "ack": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"ok\":true}"
+        },
+        "deadlineMs": 5000
+      }
+    }
+  ],
+  "configUi": {
+    "entry": "config/index.html",
+    "height": 640
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "seerrUrl": {
+        "type": "string",
+        "title": "Seerr URL",
+        "description": "Required. Base URL of your Seerr server, e.g. http://192.168.1.50:5055.",
+        "default": ""
+      },
+      "seerrApiKey": {
+        "type": "string",
+        "title": "Seerr API key",
+        "description": "Required. Used to read the user list and to fill notifications out with media detail.",
+        "secret": true,
+        "default": ""
+      },
+      "requireMappedUser": {
+        "type": "boolean",
+        "title": "Require a mapped user",
+        "description": "On = an event resolving to no recipient is recorded as a dead letter instead of being dropped quietly.",
+        "default": true
+      },
+      "users": {
+        "type": "array",
+        "title": "Recipient mappings",
+        "description": "One entry per notified Seerr account. Managed from the Recipients tab; identity and admin status come from the cached roster, and an account that is not in Seerr cannot be added here.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "seerrUserId": {
+              "type": "number",
+              "title": "Seerr user ID"
+            },
+            "number": {
+              "type": "string",
+              "title": "WhatsApp number"
+            },
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "default": true
+            }
+          }
+        },
+        "default": []
+      },
+      "sendPoster": {
+        "type": "boolean",
+        "title": "Send poster image",
+        "description": "Attach the poster to Now Available / Request Submitted notifications.",
+        "default": true
+      },
+      "debug": {
+        "type": "boolean",
+        "title": "Debug mode",
+        "description": "Log each delivery: event type, resolved recipient count, masked chat ids and send outcomes. Never logs message bodies.",
+        "default": false
+      },
+      "seerrRoster": {
+        "type": "array",
+        "title": "Seerr roster (cached)",
+        "description": "Seerr accounts cached by refresh-roster.mjs so the config editor can list them. Not edited by hand — the editor has no network of its own.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "number",
+              "title": "Seerr user ID"
+            },
+            "name": {
+              "type": "string",
+              "title": "Display name"
+            },
+            "email": {
+              "type": "string",
+              "title": "Email"
+            },
+            "isAdmin": {
+              "type": "boolean",
+              "title": "Seerr admin",
+              "default": false
+            }
+          }
+        },
+        "default": []
+      },
+      "rosterSyncedAt": {
+        "type": "string",
+        "title": "Roster last synced",
+        "description": "ISO timestamp written by refresh-roster.mjs.",
+        "default": ""
+      },
+      "rosterRefreshRequestedAt": {
+        "type": "string",
+        "title": "Roster refresh token",
+        "description": "Stamped by the Refresh from Seerr button. Changing it is what asks the plugin to refetch the roster; it is not edited by hand.",
+        "default": ""
+      },
+      "setup": {
+        "type": "object",
+        "title": "Setup state (plugin-written)",
+        "description": "Written by the plugin: the running version, the release check, and a mirror of the Seerr API key so the Connection tab can show it. Not edited by hand."
+      },
+      "setupRequestedAt": {
+        "type": "string",
+        "title": "Setup action token",
+        "description": "Stamped by the Setup tab buttons as \"<action>|<arg>|<timestamp>\", and cleared by the plugin once the action has run. Not edited by hand.",
+        "default": ""
+      },
+      "updateCheckEnabled": {
+        "type": "boolean",
+        "title": "Check GitHub for new releases",
+        "description": "Once a day, ask github.com whether a newer release of this plugin exists, and show a banner if so. Nothing is downloaded or installed. Off = no outbound request is ever made.",
+        "default": true
+      },
+      "routing": {
+        "type": "object",
+        "title": "Per-event routing",
+        "description": "Who receives each Seerr event, and whether admins get the Admin Info block. Managed from the Who gets what tab; unset events fall back to the plugin defaults."
+      },
+      "content": {
+        "type": "object",
+        "title": "Message content",
+        "description": "Which sections a media notification carries — plot summary, rating, runtime, cast, trailer and the rest. Managed from the Message content tab; an unset section is included."
+      }
+    }
+  }
+}

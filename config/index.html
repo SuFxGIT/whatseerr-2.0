@@ -1,0 +1,1351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Seerr Notifications</title>
+<style>
+  /* ── Tokens ────────────────────────────────────────────────────────────────
+     This panel renders inside OpenWA’s dashboard, in a sandboxed iframe the host
+     themes for us (config:value.theme — the frame has an opaque origin and cannot
+     read the dashboard’s theme itself). So the palette follows the host rather
+     than asserting one of its own, and falls back to the OS preference when the
+     host says nothing.
+
+     --sunk is the one token that is not the host’s: the recessed field colour
+     that gives every value row its inset look. */
+  :root {
+    color-scheme: light;
+    --ink: #111827;
+    --ink-dim: #6b7280;
+    --edge: #d8dce3;
+    --page: #ffffff;
+    --panel: #f7f8fa;
+    --sunk: #eef0f4;
+    --accent: #16a34a;
+    --accent-ink: #ffffff;
+    --accent-soft: rgba(22, 163, 74, .12);
+    --danger: #dc2626;
+    --danger-soft: rgba(220, 38, 38, .1);
+    --radius: 10px;
+    --radius-sm: 7px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --ink: #e6edf5; --ink-dim: #93a1b5; --edge: #2f3b4d;
+      --page: #1e293b; --panel: #172033; --sunk: #101a2c;
+      --accent: #22c55e; --accent-ink: #052e16; --accent-soft: rgba(34, 197, 94, .16);
+      --danger: #f87171; --danger-soft: rgba(248, 113, 113, .14);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --ink: #e6edf5; --ink-dim: #93a1b5; --edge: #2f3b4d;
+    --page: #1e293b; --panel: #172033; --sunk: #101a2c;
+    --accent: #22c55e; --accent-ink: #052e16; --accent-soft: rgba(34, 197, 94, .16);
+    --danger: #f87171; --danger-soft: rgba(248, 113, 113, .14);
+  }
+
+  * { box-sizing: border-box; }
+  /* The UA gives [hidden] `display: none` at the very bottom of the cascade, so ANY class rule that sets
+     a display — `.btn { display: inline-flex }` — silently defeats `element.hidden = true`. That is how
+     Install update stayed on screen with no update to install. Stated once, for every element, instead of
+     being patched per component as each one is caught. */
+  [hidden] { display: none !important; }
+  body {
+    margin: 0 auto; padding: 14px 16px 18px; max-width: 760px;
+    font: 13px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--page); color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    overflow-x: hidden;
+  }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  /* Every machine value — URL, secret, event name, Seerr id, phone number — is set in mono with
+     tabular figures, so ids and numbers line up column-wise wherever they appear. */
+  code, .mono, .rail input, .rail .value {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+  }
+
+  h1, h2, h3 { text-wrap: balance; }
+  h2 { font-size: 15px; margin: 0 0 3px; letter-spacing: -.01em; }
+  h3 { font-size: 12px; margin: 0; font-weight: 600; }
+  .lede { color: var(--ink-dim); font-size: 12px; margin: 0 0 14px; }
+  .hint { color: var(--ink-dim); font-size: 12px; margin: 0; }
+
+  /* ── Tabs ─────────────────────────────────────────────────────────────── */
+  .tabs {
+    display: flex; gap: 2px; margin-bottom: 14px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--edge);
+  }
+  .tabs button {
+    background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+    color: var(--ink-dim); font: inherit; font-size: 13px; padding: 7px 11px; cursor: pointer;
+    transition: color .12s ease, border-color .12s ease;
+  }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  section:focus:not(:focus-visible) { outline: none; }
+
+  /* ── Card: the only sectioning device, on every tab ───────────────────── */
+  .card {
+    border: 1px solid var(--edge); border-radius: var(--radius); background: var(--panel);
+    padding: 13px 14px; margin-bottom: 10px;
+  }
+  .card > :last-child { margin-bottom: 0; }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-bottom: 10px; min-height: 27px;
+  }
+
+  /* ── Rail: the signature control ──────────────────────────────────────────
+     [eyebrow label] [value or input] [icon actions] — one recessed row. Used for the webhook URL, the
+     secret, the guide link, the recipient filter and the create-instance command, so a machine value
+     looks and behaves the same wherever it turns up. */
+  .rail {
+    display: flex; align-items: stretch; margin-bottom: 8px;
+    border: 1px solid var(--edge); border-radius: var(--radius-sm); background: var(--sunk);
+    transition: border-color .12s ease;
+  }
+  .rail:last-child { margin-bottom: 0; }
+  .rail:focus-within { border-color: var(--accent); }
+  .rail > .tag {
+    display: flex; align-items: center; flex: 0 0 auto; padding: 0 10px;
+    font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--ink-dim); border-right: 1px solid var(--edge);
+  }
+  .rail > input, .rail > .value {
+    flex: 1 1 auto; min-width: 0; padding: 9px 10px; border: 0; background: none; color: var(--ink);
+    /* No horizontal scrollbar on a long URL: it truncates, and Copy takes the whole value anyway. */
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .rail > .value { display: flex; align-items: center; }
+  .rail > input:focus:not(:focus-visible) { outline: none; }
+  .rail .acts { display: flex; flex: 0 0 auto; border-left: 1px solid var(--edge); }
+  .rail .acts .icon:last-child { border-radius: 0 6px 6px 0; }
+
+  /* ── Buttons ──────────────────────────────────────────────────────────── */
+  .icon {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; padding: 0; background: none; border: 0; color: var(--ink-dim);
+    cursor: pointer; transition: color .12s ease, background-color .12s ease;
+  }
+  .icon:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); }
+  .icon:disabled { opacity: .35; cursor: default; }
+  .icon.wide { width: auto; padding: 0 11px; font: inherit; font-size: 12px; }
+  .icon.wide[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .icon.armed { color: var(--danger); background: var(--danger-soft); }
+  .icon[aria-busy="true"] { color: var(--accent); opacity: 1; }
+  .icon[aria-busy="true"] svg { animation: spin .9s linear infinite; transform-origin: 50% 50%; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; border-radius: var(--radius-sm);
+    border: 1px solid var(--edge); background: var(--panel); color: var(--ink);
+    font: inherit; font-size: 12px; padding: 6px 11px; cursor: pointer; white-space: nowrap;
+    transition: border-color .12s ease, color .12s ease, background-color .12s ease;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary {
+    background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+    font-weight: 600; font-size: 13px; padding: 8px 15px;
+  }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.07); color: var(--accent-ink); }
+
+  :where(button, a, input, select, [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px;
+  }
+
+  a { color: var(--accent); text-underline-offset: 2px; }
+  a.rail-link {
+    display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0;
+    padding: 9px 10px; color: var(--ink); text-decoration: none;
+    transition: color .12s ease;
+  }
+  a.rail-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a.rail-link:hover { color: var(--accent); text-decoration: underline; }
+
+  /* ── Fields ───────────────────────────────────────────────────────────── */
+  /* Bare labelled inputs are gone: every value the operator types or copies is a rail now, so the two
+     credentials, the webhook URL and the recipient filter are one control with one set of habits. */
+  input[type="text"], input[type="password"], input[type="tel"], input[type="search"], select {
+    width: 100%; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--ink);
+    background: var(--sunk); border: 1px solid var(--edge); border-radius: var(--radius-sm);
+    transition: border-color .12s ease;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  input:focus:not(:focus-visible), select:focus:not(:focus-visible) { outline: none; }
+  /* Windows dark mode paints a native select unless both are stated. */
+  select { appearance: none; background-color: var(--sunk); color: var(--ink); }
+  input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1); }
+
+  /* Switch row: label, description and control share one hit target. */
+  .switch {
+    display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; cursor: pointer;
+    border-top: 1px solid var(--edge);
+  }
+  .switch:first-child { border-top: 0; padding-top: 0; }
+  .switch:last-child { padding-bottom: 0; }
+  .switch input { flex: 0 0 auto; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--accent); }
+  /* Label and description share a row, and wrap to a second only when the modal is too narrow to
+     hold them — a ten-row card of two-line switches was more scrolling than the content justified. */
+  .switch .txt { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .switch .txt b { font-size: 12px; font-weight: 600; }
+  .switch .txt small { color: var(--ink-dim); font-size: 11px; }
+
+  /* ── Recipients ───────────────────────────────────────────────────────── */
+  .people th.tick, .people td.tick { width: 26px; padding-right: 0; }
+  .people th.uid, .people td.uid { width: 46px; text-align: right; color: var(--ink-dim); }
+  .people th.phone, .people td.phone { width: 160px; }
+  .people td { padding: 5px 8px; }
+  .people tbody tr { content-visibility: auto; contain-intrinsic-size: auto 34px; }
+  .people tbody tr.off { color: var(--ink-dim); }
+  .people tbody tr.off .name { font-weight: 500; }
+  .people input[type="checkbox"] { display: block; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+  .people .name { font-weight: 600; margin-right: 7px; }
+  .people td:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .people input[type="tel"] { padding: 4px 8px; font-size: 12px; }
+  .pill {
+    display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 9px; font-weight: 700;
+    letter-spacing: .06em; background: var(--accent); color: var(--accent-ink); vertical-align: 1px;
+  }
+  .pill.gone { background: var(--danger); color: #fff; }
+  @media (max-width: 520px) {
+    .people th.uid, .people td.uid { display: none; }
+    .people th.phone, .people td.phone { width: 120px; }
+  }
+
+  /* ── Routing matrix ───────────────────────────────────────────────────── */
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--edge); }
+  tbody tr:last-child td { border-bottom: 0; }
+  th {
+    color: var(--ink-dim); font-size: 10px; font-weight: 700; letter-spacing: .06em;
+    text-transform: uppercase; padding-bottom: 8px; line-height: 1.25;
+  }
+  th.mark, td.mark { text-align: center; width: 78px; }
+  td.mark button {
+    width: 100%; padding: 4px 0; background: none; border: 0; border-radius: 5px;
+    font: inherit; font-size: 13px; color: var(--ink-dim); cursor: pointer;
+    transition: color .12s ease, background-color .12s ease;
+  }
+  td.mark button[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+  td.mark button:hover { background: var(--accent-soft); }
+  td.mark .na { color: var(--edge); font-size: 11px; letter-spacing: .02em; }
+
+  /* ── Update banner ────────────────────────────────────────────────────── */
+  #updateBanner {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 8px 12px; margin-bottom: 12px; font-size: 12px;
+    border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft);
+  }
+  #updateBanner a { display: inline-flex; align-items: center; gap: 5px; }
+
+  /* ── Footer ───────────────────────────────────────────────────────────── */
+  .bar {
+    display: flex; align-items: center; gap: 12px; margin-top: 14px; padding-top: 12px;
+    border-top: 1px solid var(--edge);
+  }
+  #status { min-width: 0; font-size: 12px; }
+  #status.ok { color: var(--accent); }
+  #status.err { color: var(--danger); }
+
+  .note {
+    padding: 9px 11px; margin-bottom: 8px; font-size: 12px; color: var(--ink-dim);
+    background: var(--sunk); border-left: 2px solid var(--accent); border-radius: 0 6px 6px 0;
+  }
+  .note b { color: var(--ink); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+    /* A .01ms infinite spin is a strobe, not a still frame — stop it outright and let the accent
+       colour plus the status line carry the "working" state. */
+    .icon[aria-busy="true"] svg { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<h1 class="sr-only">Seerr Notifications</h1>
+
+<!-- One 16px stroke set, drawn inline: the frame’s CSP allows no external image or font requests. -->
+<svg class="sr-only" aria-hidden="true" focusable="false">
+  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
+  </symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10.6 6.2A9.9 9.9 0 0 1 12 6c6.4 0 10 6 10 6a18 18 0 0 1-3 3.7M6.3 6.6A18 18 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.2-.9" />
+    <path d="m3 3 18 18M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+  </symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" />
+  </symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3.5V9h-5.5" />
+  </symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m4 12.5 5 5L20 6.5" />
+  </symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3v12M7.5 10.5 12 15l4.5-4.5" /><path d="M4 18v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1" />
+  </symbol>
+  <symbol id="i-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  </symbol>
+</svg>
+
+<div id="updateBanner" hidden>
+  <span id="updateText"></span>
+  <button type="button" class="btn" id="installUpdate">
+    <svg width="13" height="13" aria-hidden="true"><use href="#i-download" /></svg>Install it
+  </button>
+  <a id="updateLink" href="https://github.com/Alsharad/openwa-seerr-notify/releases" rel="noopener noreferrer">
+    Release notes<svg width="13" height="13" aria-hidden="true"><use href="#i-external" /></svg>
+  </a>
+</div>
+
+<div class="tabs" role="tablist" aria-label="Settings sections">
+  <button role="tab" id="tab-connection" aria-controls="panel-connection" aria-selected="true">Connection</button>
+  <button role="tab" id="tab-recipients" aria-controls="panel-recipients" aria-selected="false">Recipients</button>
+  <button role="tab" id="tab-routing" aria-controls="panel-routing" aria-selected="false">Who gets what</button>
+  <button role="tab" id="tab-content" aria-controls="panel-content" aria-selected="false">Message content</button>
+  <button role="tab" id="tab-options" aria-controls="panel-options" aria-selected="false">Options</button>
+  <button role="tab" id="tab-setup" aria-controls="panel-setup" aria-selected="false">Setup</button>
+</div>
+
+<section id="panel-connection" role="tabpanel" aria-labelledby="tab-connection" tabindex="0">
+  <h2>Your Seerr server</h2>
+  <p class="lede">Recipients and media details both come from Seerr, so both fields are required.</p>
+
+  <div class="card">
+    <div class="rail">
+      <label class="tag" for="seerrUrl">Server</label>
+      <input type="text" id="seerrUrl" name="seerrUrl" inputmode="url"
+             autocomplete="off" spellcheck="false" translate="no" placeholder="http://192.168.1.50:5055…" />
+      <div class="acts">
+        <button type="button" class="icon" id="copyUrlSeerr" data-icon="i-copy" aria-label="Copy the server address">
+          <svg width="15" height="15" aria-hidden="true"><use href="#i-copy" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="rail">
+      <label class="tag" for="seerrApiKey">API key</label>
+      <input type="password" id="seerrApiKey" name="seerrApiKey"
+             autocomplete="off" spellcheck="false" translate="no" placeholder="paste your Seerr API key…" />
+      <div class="acts">
+        <button type="button" class="icon" id="revealApiKey" aria-label="Show the API key" aria-pressed="false">
+          <svg width="15" height="15" aria-hidden="true"><use href="#i-eye" /></svg>
+        </button>
+        <button type="button" class="icon" id="copyApiKey" data-icon="i-copy" aria-label="Copy the API key">
+          <svg width="15" height="15" aria-hidden="true"><use href="#i-copy" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <p class="hint" style="margin-top:10px">
+      The key is in Seerr under <b>Settings → General → API Key</b>. Test both with the health check on the
+      plugin row.
+    </p>
+  </div>
+</section>
+
+<section id="panel-recipients" role="tabpanel" aria-labelledby="tab-recipients" tabindex="0" hidden>
+  <h2>Who can be notified</h2>
+  <p class="lede">Tick a person and add their WhatsApp number.</p>
+
+  <div class="card">
+    <div class="card-head">
+      <h3 id="rosterCount">Recipients</h3>
+      <button type="button" class="btn" id="refreshRoster">
+        <svg width="13" height="13" aria-hidden="true"><use href="#i-refresh" /></svg>Refresh from Seerr
+      </button>
+    </div>
+
+    <div class="rail">
+      <label class="tag" for="userFilter">Find</label>
+      <input type="search" id="userFilter" name="userFilter" autocomplete="off" spellcheck="false"
+             placeholder="name, email or Seerr id…" />
+      <div class="acts">
+        <button type="button" class="icon wide" id="enabledOnly" aria-pressed="false">Notified only</button>
+      </div>
+    </div>
+
+    <p class="hint" id="rosterEmpty" hidden>Press Refresh from Seerr to load your users.</p>
+    <table class="people" id="userTable">
+      <thead>
+        <tr>
+          <th scope="col" class="tick"><span class="sr-only">Notify</span></th>
+          <th scope="col">User</th>
+          <th scope="col" class="uid">ID</th>
+          <th scope="col" class="phone">Phone number</th>
+        </tr>
+      </thead>
+      <tbody id="userRows"></tbody>
+    </table>
+  </div>
+</section>
+
+<section id="panel-routing" role="tabpanel" aria-labelledby="tab-routing" tabindex="0" hidden>
+  <h2>Who gets what</h2>
+  <p class="lede">Click a cell to change it.</p>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Seerr events</h3>
+      <button type="button" class="btn" id="routingReset">Reset to defaults</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Event</th>
+          <th scope="col" class="mark">Requester</th>
+          <th scope="col" class="mark">Admins</th>
+          <th scope="col" class="mark">Admin info</th>
+        </tr>
+      </thead>
+      <tbody id="routingBody"></tbody>
+    </table>
+    <p class="hint" style="margin-top:10px">Admin info adds who asked for it, and the request id.</p>
+  </div>
+</section>
+
+<section id="panel-content" role="tabpanel" aria-labelledby="tab-content" tabindex="0" hidden>
+  <h2>Message content</h2>
+  <p class="lede">What goes into Now Available and Request Submitted messages.</p>
+
+  <div class="card" id="contentCard">
+    <div class="card-head">
+      <h3>Sections</h3>
+      <button type="button" class="btn" id="contentReset">Reset to defaults</button>
+    </div>
+    <label class="switch" for="sendPoster">
+      <input type="checkbox" id="sendPoster" name="sendPoster" />
+      <span class="txt">
+        <b>Poster</b>
+        <small>Artwork, above the text.</small>
+      </span>
+    </label>
+    <p class="hint" id="contentHint" style="margin-top:10px">
+      A section is left out when Seerr has nothing for it, whatever this says.
+    </p>
+  </div>
+</section>
+
+<section id="panel-options" role="tabpanel" aria-labelledby="tab-options" tabindex="0" hidden>
+  <h2>Options</h2>
+
+  <div class="card">
+    <label class="switch" for="requireMappedUser">
+      <input type="checkbox" id="requireMappedUser" name="requireMappedUser" />
+      <span class="txt">
+        <b>Flag notifications with no recipient</b>
+        <small>Shown by the health check.</small>
+      </span>
+    </label>
+    <label class="switch" for="debug">
+      <input type="checkbox" id="debug" name="debug" />
+      <span class="txt">
+        <b>Verbose logging</b>
+        <small>Extra detail in the gateway log. Never message contents.</small>
+      </span>
+    </label>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Updates</h3>
+      <span style="display:flex; gap:8px">
+        <button type="button" class="btn" id="installUpdateOptions" hidden>
+          <svg width="13" height="13" aria-hidden="true"><use href="#i-download" /></svg>Install update
+        </button>
+        <button type="button" class="btn" id="checkUpdate">Check now</button>
+      </span>
+    </div>
+    <label class="switch" for="updateCheckEnabled">
+      <input type="checkbox" id="updateCheckEnabled" name="updateCheckEnabled" />
+      <span class="txt">
+        <b>Check for updates daily</b>
+        <small>Shows a banner. Never installs anything.</small>
+      </span>
+    </label>
+    <p class="hint" id="updateMeta" style="margin-top:9px"></p>
+  </div>
+</section>
+
+<section id="panel-setup" role="tabpanel" aria-labelledby="tab-setup" tabindex="0" hidden>
+  <h2>Point Seerr at this plugin</h2>
+  <p class="lede">
+    The <b>Instances</b> tab of this window holds the webhook URL and the secret, live — it creates them,
+    shows them and copies them. This page is only what to do with them, so it never disagrees with it.
+  </p>
+
+  <div class="card">
+    <h3>1 · On the Instances tab</h3>
+    <p class="hint">
+      Create an instance if you have none — an id is all it needs. Copy its <b>webhook URL</b>, and the
+      <b>secret</b> it shows when you create it or regenerate one.
+    </p>
+    <p class="hint">
+      Leave <b>Session scope</b> blank: notifications go out from your connected WhatsApp session. Set it
+      only if you run more than one and want a specific one.
+    </p>
+  </div>
+
+  <div class="card">
+    <h3>2 · In Seerr → Settings → Notifications → Webhook</h3>
+    <ul class="hint" style="padding-left:18px; margin:0">
+      <li><b>Enable Agent</b> — on.</li>
+      <li><b>Webhook URL</b> — the URL you copied.</li>
+      <li><b>Authorization Header</b> — the secret. Leave the custom-header rows empty.</li>
+      <li><b>JSON Payload</b> — leave it at Seerr’s default; press Reset to Default if you have edited it.</li>
+      <li>Tick the notification types you want. <b>Who gets what</b> decides who receives each one.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>3 · Checking it works</h3>
+    <p class="hint">
+      Seerr’s <b>Test Notification</b> button works <b>once</b>. Its payload is identical every press, and
+      OpenWA answers a repeat of an identical delivery with <code>200 duplicate</code> without passing it
+      on — the same rule that stops a retry from messaging people twice.
+    </p>
+    <p class="hint">
+      Use the button below instead — it sends a real WhatsApp message through the same code a Seerr
+      notification uses, as often as you like. It skips the webhook hop itself; the <b>health check</b> on
+      this plugin’s row covers that, and reports which session messages go out from.
+    </p>
+    <div class="rail">
+      <span class="tag">Test</span>
+      <span class="rail-value" id="testResult">Not sent yet</span>
+      <button type="button" class="btn" id="sendTest">Send a test message</button>
+    </div>
+  </div>
+
+  <div class="rail">
+    <span class="tag">Full guide</span>
+    <a class="rail-link" id="repoLink" href="https://github.com/Alsharad/openwa-seerr-notify#setup" rel="noopener noreferrer">
+      <span translate="no">github.com/Alsharad/openwa-seerr-notify</span>
+      <svg width="13" height="13" aria-hidden="true"><use href="#i-external" /></svg>
+    </a>
+  </div>
+</section>
+
+<div class="bar">
+  <button type="button" class="btn primary" id="save">Save configuration</button>
+  <span id="status" role="status" aria-live="polite"></span>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var SCALARS = ['seerrUrl', 'seerrApiKey'];
+  /**
+   * What the host sends in place of a stored secret (redact-config.ts SECRET_SENTINEL). It is three
+   * asterisks, and putting it in the field made a saved key look like a three-character one. The field
+   * is left EMPTY instead, and an empty field is sent back as the sentinel — which the host reads as
+   * "keep what is stored".
+   */
+  var SECRET_SENTINEL = '***';
+  var apiKeySaved = false;
+  var BOOLEANS = ['requireMappedUser', 'sendPoster', 'debug', 'updateCheckEnabled'];
+
+  var el = function (id) { return document.getElementById(id); };
+  var saveBtn = el('save');
+  var refreshBtn = el('refreshRoster');
+  var statusLine = el('status');
+  var userRows = el('userRows');
+
+  /** Round-tripped unchanged on an ordinary save; re-stamped only by Refresh from Seerr. */
+  var refreshToken = '';
+  /**
+   * The Setup tab's state, written by the plugin and round-tripped verbatim. The editor invents none of
+   * it: this frame has no network, so ingress URLs, the secret and the release check can only arrive
+   * with a config handshake.
+   */
+  var setup = {};
+  /** Stamped by a Setup action, cleared by the plugin once the action has run. */
+  var setupToken = '';
+  /**
+   * A Setup action in flight. The plugin writes its result to config a moment AFTER the save that asked
+   * for it, and the dashboard answers config:get from the plugin list it already holds — so the new
+   * value stays invisible until something makes it re-read. That is what waitForSetupResult does.
+   */
+  var pending = null;
+  /** Set once an install has been confirmed by the replacement worker; the banner reads it until reload. */
+  var installedVersion = '';
+  var SETUP_POLL_MS = [2500, 5000, 9000];
+  /** An install downloads a package, swaps the worker and waits for the replacement to report in. */
+  var UPGRADE_POLL_MS = [2000, 3000, 4000, 6000, 8000, 10000];
+  function pollSchedule() { return pending && pending.action === 'upgrade' ? UPGRADE_POLL_MS : SETUP_POLL_MS; }
+
+  var clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+  /** Intl throws a RangeError on an invalid Date, which would take the whole render down with it. */
+  function at(iso) {
+    var when = new Date(iso);
+    return isNaN(when.getTime()) ? '' : clock.format(when);
+  }
+
+  function setStatus(message, ok) {
+    statusLine.textContent = message;
+    statusLine.className = message ? (ok ? 'ok' : 'err') : '';
+  }
+
+  function icon(name, size) {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', size || 15);
+    svg.setAttribute('height', size || 15);
+    svg.setAttribute('aria-hidden', 'true');
+    var use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#' + name);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  /**
+   * Replace a button's icon.
+   *
+   * Not replaceChild(new, button.firstChild): the markup indents its <svg>, so firstChild is the
+   * whitespace text node before it. Swapping THAT left the original icon in place and appended a second
+   * one — which is how the reveal button ended up showing two eyes.
+   */
+  /** Rebuild a button's whole face — icon and text — so neither can be lost by setting the other. */
+  function setButtonLabel(button, iconName, text) {
+    button.textContent = '';
+    button.classList.remove('armed');
+    if (iconName) button.appendChild(icon(iconName, 13));
+    button.appendChild(document.createTextNode(text));
+  }
+
+  function setIcon(button, name, size) {
+    var next = icon(name, size);
+    var current = button.querySelector('svg');
+    if (current) button.replaceChild(next, current);
+    else button.insertBefore(next, button.firstChild);
+    return next;
+  }
+
+  // ── Clipboard ───────────────────────────────────────────────────────────
+  // This frame is sandboxed with an opaque origin and, over plain http, is not a secure context — so
+  // navigator.clipboard is frequently absent or rejects. execCommand is the fallback that does work
+  // here; if both fail the text is left selected, which always works.
+  function copyText(text, button, sourceInput) {
+    if (!text) return;
+
+    var done = function (ok) {
+      setStatus(ok ? 'Copied.' : 'Press Ctrl+C to copy.', ok);
+      if (!button) return;
+      var was = button.getAttribute('data-icon') || 'i-copy';
+      setIcon(button, 'i-check');
+      setTimeout(function () { setIcon(button, was); }, 1400);
+    };
+
+    var scratch = sourceInput;
+    var masked = scratch && scratch.type === 'password';
+    if (masked) scratch.type = 'text';
+    if (!scratch) {
+      scratch = document.createElement('input');
+      scratch.value = text;
+      scratch.setAttribute('aria-hidden', 'true');
+      scratch.style.position = 'fixed';
+      scratch.style.opacity = '0';
+      document.body.appendChild(scratch);
+    }
+    scratch.focus();
+    scratch.select();
+    scratch.setSelectionRange(0, text.length);
+
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    if (masked) scratch.type = 'password';
+    if (!sourceInput) document.body.removeChild(scratch);
+    if (ok) { done(true); return; }
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+        return;
+      }
+    } catch (err) { /* fall through to the selection fallback */ }
+    done(false);
+  }
+
+  // A sandboxed frame is not given allow-popups, so a link cannot open a tab. Try anyway — the panel may
+  // one day be framed less strictly — and fall back to putting the URL on the clipboard.
+  function openExternal(event, url) {
+    event.preventDefault();
+    var opened = null;
+    try { opened = window.open(url, '_blank', 'noopener'); } catch (err) { opened = null; }
+    if (opened) return;
+    copyText(url, null);
+    setStatus('Link copied — this panel can’t open tabs.', true);
+  }
+
+  // ── Tabs ────────────────────────────────────────────────────────────────
+  var tabs = [].slice.call(document.querySelectorAll('[role="tab"]'));
+  function selectTab(tab) {
+    tabs.forEach(function (other) {
+      var selected = other === tab;
+      other.setAttribute('aria-selected', selected ? 'true' : 'false');
+      other.tabIndex = selected ? 0 : -1;
+      el(other.getAttribute('aria-controls')).hidden = !selected;
+    });
+  }
+  tabs.forEach(function (tab, index) {
+    tab.addEventListener('click', function () { selectTab(tab); });
+    tab.addEventListener('keydown', function (event) {
+      var step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      var next = tabs[(index + step + tabs.length) % tabs.length];
+      selectTab(next);
+      next.focus();
+    });
+  });
+  selectTab(tabs[0]);
+
+  // ── Routing ─────────────────────────────────────────────────────────────
+  // Mirrors DEFAULT_ROUTING in routing.ts. config-ui.test.ts parses this block and fails if the two
+  // disagree, so the editor cannot offer defaults the plugin does not actually apply.
+  var DEFAULT_ROUTING = {
+    MEDIA_PENDING:        { user: true,  admin: true,  adminInfo: true  },
+    MEDIA_APPROVED:       { user: true,  admin: true,  adminInfo: true  },
+    MEDIA_DECLINED:       { user: true,  admin: true,  adminInfo: true  },
+    MEDIA_FAILED:         { user: true,  admin: true,  adminInfo: true  },
+    MEDIA_AVAILABLE:      { user: true,  admin: false, adminInfo: false },
+    MEDIA_AUTO_APPROVED:  { user: true,  admin: false, adminInfo: false },
+    MEDIA_AUTO_REQUESTED: { user: true,  admin: false, adminInfo: false },
+    ISSUE_CREATED:        { user: true,  admin: true,  adminInfo: true  },
+    ISSUE_COMMENT:        { user: true,  admin: true,  adminInfo: true  },
+    ISSUE_RESOLVED:       { user: true,  admin: true,  adminInfo: true  },
+    ISSUE_REOPENED:       { user: true,  admin: true,  adminInfo: true  },
+    TEST_NOTIFICATION:    { user: false, admin: true,  adminInfo: false }
+  };
+  var ROUTED_EVENTS = Object.keys(DEFAULT_ROUTING);
+  /** A test carries no requester and no ids, so an Admin info block would be an empty heading. */
+  function supportsAdminInfo(event) { return event !== 'TEST_NOTIFICATION'; }
+  /** A test names nobody, so "the requester" can never resolve — the toggle would be decorative. */
+  function supportsRequester(event) { return event !== 'TEST_NOTIFICATION'; }
+  function applies(event, key) {
+    if (key === 'adminInfo') return supportsAdminInfo(event);
+    if (key === 'user') return supportsRequester(event);
+    return true;
+  }
+
+  var COLUMN_LABEL = { user: 'the requester', admin: 'admins', adminInfo: 'the admin info block' };
+  var routing = {};
+
+  function renderRouting() {
+    var body = el('routingBody');
+    body.innerHTML = '';
+
+    ROUTED_EVENTS.forEach(function (event) {
+      var cells = routing[event] || DEFAULT_ROUTING[event];
+      var tr = document.createElement('tr');
+      tr.setAttribute('data-event', event);
+
+      var label = document.createElement('td');
+      var code = document.createElement('code');
+      code.textContent = event;
+      code.setAttribute('translate', 'no');
+      label.appendChild(code);
+      tr.appendChild(label);
+
+      ['user', 'admin', 'adminInfo'].forEach(function (key) {
+        var td = document.createElement('td');
+        td.className = 'mark';
+
+        if (!applies(event, key)) {
+          // Distinct from an off toggle, which is also a dash: "cannot apply" and "switched off" were
+          // the same glyph, so a dead cell read as a cell someone had turned off.
+          var na = document.createElement('span');
+          na.className = 'na';
+          na.textContent = 'n/a';
+          na.title = key === 'user'
+            ? 'A test names no requester, so this can never match anyone'
+            : 'This event carries nothing to put in an admin info block';
+          td.appendChild(na);
+        } else {
+          var toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.textContent = cells[key] ? '✓' : '—';
+          toggle.setAttribute('aria-pressed', cells[key] ? 'true' : 'false');
+          toggle.setAttribute('aria-label', event + ' reaches ' + COLUMN_LABEL[key]);
+          toggle.addEventListener('click', function () {
+            routing[event][key] = !routing[event][key];
+            renderRouting();
+          });
+          td.appendChild(toggle);
+        }
+        tr.appendChild(td);
+      });
+
+      body.appendChild(tr);
+    });
+  }
+
+  function resetRouting() {
+    routing = {};
+    ROUTED_EVENTS.forEach(function (event) {
+      routing[event] = {
+        user: DEFAULT_ROUTING[event].user,
+        admin: DEFAULT_ROUTING[event].admin,
+        adminInfo: DEFAULT_ROUTING[event].adminInfo
+      };
+    });
+    renderRouting();
+    setStatus('Reset to defaults. Save to keep it.', true);
+  }
+
+  // ── Message content ─────────────────────────────────────────────────────
+  // Mirrors CONTENT_SECTIONS in content.ts. config-ui.test.ts parses this block and fails if the two
+  // disagree, so the editor can neither offer a switch the formatter never reads nor hide one it does.
+  var CONTENT_SECTIONS = [
+    { key: 'showOverview',    label: 'Plot summary' },
+    { key: 'showRating',      label: 'Rating',       note: 'IMDb or Rotten Tomatoes, whichever Seerr has.' },
+    { key: 'showRuntime',     label: 'Runtime' },
+    { key: 'showReleaseDate', label: 'Release date', note: 'Off = just the year, in the title.' },
+    { key: 'showGenres',      label: 'Genres' },
+    { key: 'showCast',        label: 'Cast',         note: 'Top five billed.' },
+    { key: 'showDirector',    label: 'Director',     note: 'The creator, for a series.' },
+    { key: 'showTrailer',     label: 'Trailer link', note: 'YouTube, when Seerr has one.' },
+    { key: 'showSeasons',     label: 'Season list',  note: 'Series only.' },
+    { key: 'showCollection',  label: 'Collection',   note: 'Movies only.' }
+  ];
+
+  // Built once, not on every render: a checkbox holds its own state, so flipping one needs no repaint —
+  // unlike a routing cell, whose ✓/— face has to be redrawn. Same .switch component as the Options tab.
+  (function buildContentSwitches() {
+    var card = el('contentCard');
+    CONTENT_SECTIONS.forEach(function (section) {
+      var label = document.createElement('label');
+      label.className = 'switch';
+      label.setAttribute('for', section.key);
+
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.id = section.key;
+      box.name = section.key;
+
+      var txt = document.createElement('span');
+      txt.className = 'txt';
+      var name = document.createElement('b');
+      name.textContent = section.label;
+      txt.appendChild(name);
+      if (section.note) {
+        var note = document.createElement('small');
+        note.textContent = section.note;
+        txt.appendChild(note);
+      }
+
+      label.appendChild(box);
+      label.appendChild(txt);
+      // Before the hint, not appended: the hint is the card's closing line on every other tab too.
+      card.insertBefore(label, el('contentHint'));
+    });
+  })();
+
+  function resetContent() {
+    CONTENT_SECTIONS.forEach(function (section) { el(section.key).checked = true; });
+    // Not a CONTENT_SECTIONS row — the poster is its own top-level key — but it is a switch in this
+    // card, and a Reset that skipped one switch in the card it sits in would read as a bug.
+    el('sendPoster').checked = true;
+    setStatus('Reset to defaults. Save to keep it.', true);
+  }
+
+  // ── Recipients ──────────────────────────────────────────────────────────
+  // One row per Seerr account, from the roster the plugin caches in config. A row whose id is absent
+  // from the roster is still rendered — the account was deleted, or the roster has never been fetched —
+  // so a mapping is never silently dropped by a stale roster.
+  var roster = [];
+  var rosterSyncedAt = '';
+
+  function pill(text, extra) {
+    var span = document.createElement('span');
+    span.className = 'pill' + (extra ? ' ' + extra : '');
+    span.textContent = text;
+    return span;
+  }
+
+  function renderPerson(entry, mapping) {
+    var label = entry.name || ('user ' + entry.id);
+    var row = document.createElement('tr');
+
+    var tick = document.createElement('td');
+    tick.className = 'tick';
+    var notify = document.createElement('input');
+    notify.type = 'checkbox';
+    notify.checked = mapping ? mapping.enabled !== false : false;
+    notify.setAttribute('aria-label', 'Notify ' + label);
+    tick.appendChild(notify);
+
+    var who = document.createElement('td');
+    var name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = entry.name || ('User ' + entry.id);
+    who.appendChild(name);
+    if (entry.isAdmin) who.appendChild(pill('ADMIN'));
+    // Not removable from here — Seerr owns the list — so say why the row is there instead.
+    if (entry.missing) who.appendChild(pill('NOT IN SEERR', 'gone'));
+
+    var uid = document.createElement('td');
+    uid.className = 'uid mono';
+    uid.textContent = '#' + entry.id;
+
+    var cell = document.createElement('td');
+    cell.className = 'phone';
+    var phone = document.createElement('input');
+    phone.type = 'tel';
+    phone.className = 'mono';
+    phone.inputMode = 'tel';
+    phone.autocomplete = 'off';
+    phone.spellcheck = false;
+    phone.placeholder = '96550001234…';
+    phone.value = mapping ? mapping.number || '' : '';
+    phone.setAttribute('aria-label', 'WhatsApp number for ' + label);
+    cell.appendChild(phone);
+
+    function sync() { row.className = notify.checked ? '' : 'off'; }
+    sync();
+    notify.addEventListener('change', function () { sync(); refreshCounts(); });
+    phone.addEventListener('input', refreshCounts);
+
+    row.appendChild(tick);
+    row.appendChild(who);
+    row.appendChild(uid);
+    row.appendChild(cell);
+
+    row.readMapping = function () {
+      return { seerrUserId: entry.id, number: phone.value.trim(), enabled: notify.checked };
+    };
+    row.isAdmin = function () { return entry.isAdmin === true; };
+    row.isLive = function () { return notify.checked && phone.value.trim() !== ''; };
+    row.matches = function (needle) {
+      if (!needle) return true;
+      return (entry.name + ' ' + (entry.email || '') + ' ' + entry.id).toLowerCase().indexOf(needle) !== -1;
+    };
+    return row;
+  }
+
+  function currentRows() { return [].slice.call(userRows.children); }
+
+  function applyFilter() {
+    var needle = el('userFilter').value.trim().toLowerCase();
+    var liveOnly = el('enabledOnly').getAttribute('aria-pressed') === 'true';
+    currentRows().forEach(function (row) {
+      row.hidden = !row.matches(needle) || (liveOnly && !row.isLive());
+    });
+  }
+
+  function refreshCounts() {
+    var rows = currentRows();
+    var live = rows.filter(function (row) { return row.isLive(); });
+    el('rosterCount').textContent = rows.length === 0
+      ? 'Recipients'
+      : live.length + ' of ' + rows.length + ' will be notified';
+    el('rosterEmpty').hidden = rows.length > 0;
+    el('userTable').hidden = rows.length === 0;
+  }
+
+  // ── Setup ───────────────────────────────────────────────────────────────
+  function renderSetup() {
+    // Nothing here is read from the gateway any more. The webhook URL and the ingress secret live on
+    // OpenWA's own Instances tab, which shows them live and copies them; mirroring them into config made
+    // this page a cache that went stale the moment an instance was created, and no amount of refreshing
+    // on our side could fix that — the editor has no network, so it can only ever show what was written
+    // the last time the plugin ran. What remains is the update banner, which IS this plugin's own state.
+    // Blanked while a press is in flight, so a result from the PREVIOUS press cannot be read as this
+    // one's — the same reason the secret field used to be cleared during a rotation.
+    el('testResult').textContent = pending && pending.action === 'test'
+      ? 'Sending…'
+      : setup.testResult || 'Not sent yet';
+    el('sendTest').disabled = !!pending;
+
+    var update = setup.update || null;
+    var running = setup.version || (update && update.current) || '';
+    var installing = !!(setup.upgradingTo || (pending && pending.action === 'upgrade'));
+    var installed = installedVersion !== '';
+    var offer = !!(update && update.available && update.latest !== running) && !installing && !installed;
+
+    var banner = el('updateBanner');
+    banner.hidden = !offer && !installing && !installed;
+    if (installed) {
+      el('updateText').textContent = 'Version ' + installedVersion + ' is installed. Reload the dashboard to load it.';
+    } else if (installing) {
+      el('updateText').textContent = 'Installing version ' + (setup.upgradingTo || (pending && pending.target) || '') + '…';
+    } else if (offer) {
+      el('updateText').textContent = 'Version ' + update.latest + ' is out — you are running ' + running + '.';
+      el('updateLink').href = update.url;
+    }
+
+    el('installUpdate').hidden = !offer;
+    el('installUpdateOptions').hidden = !offer;
+    el('updateLink').hidden = installing || installed;
+    setButtonLabel(el('installUpdate'), 'i-download', 'Install it');
+    setButtonLabel(el('installUpdateOptions'), 'i-download', 'Install update');
+
+    var parts = [running ? 'Version ' + running : 'Not running yet — enable the plugin on its card'];
+    if (offer) parts.push(update.latest + ' available');
+    else if (installed) parts.push('installed ' + installedVersion + ', reload to load it');
+    else if (installing) parts.push('installing ' + (setup.upgradingTo || (pending && pending.target) || ''));
+    else if (update) parts.push(update.note || 'up to date');
+    else parts.push('never checked');
+    var checked = update ? at(update.checkedAt) : '';
+    if (checked) parts.push('checked ' + checked);
+    if (!el('updateCheckEnabled').checked) parts.push('daily checks off');
+    el('updateMeta').textContent = parts.join(' · ');
+  }
+
+  function requestSetup(action, arg, label, target) {
+    setupToken = action + '|' + (arg || '') + '|' + new Date().toISOString();
+    requestPlugin(setupToken, action, label, target);
+  }
+
+  /**
+   * Ask the plugin to do something, and wait for it to say it has.
+   *
+   * Every button that needs work done shares this: the editor cannot fetch, so it saves a token and the
+   * plugin echoes that token into `setup.lastAction` when the work settles. One signal, one wait, one
+   * repaint — a per-button special case is how the roster refresh ended up telling people to reload the
+   * page while the Setup buttons updated themselves.
+   */
+  function requestPlugin(token, action, label, target) {
+    pending = { token: token, action: action, label: label, target: target || '', tries: 0, phase: 'action' };
+    saveBtn.disabled = true;
+    refreshBtn.disabled = true;
+    setStatus(label, true);
+    // Repaint BEFORE the save goes out, so a value about to be replaced is off the screen immediately
+    // rather than a round trip later.
+    renderSetup();
+    parent.postMessage({ type: 'config:save', config: assembleConfig() }, '*');
+  }
+
+  /**
+   * Ask the dashboard to re-read config, so the plugin's write-back becomes visible here.
+   *
+   * The save is what forces the re-read; `setup` and `setupRequestedAt` are stripped from it precisely
+   * because config writes merge shallowly host-side, so omitting them leaves the plugin's fresh values
+   * untouched. Sending our stale copy back would overwrite the very thing we are waiting for.
+   */
+  function waitForSetupResult() {
+    if (!pending) return;
+    var schedule = pollSchedule();
+    if (pending.tries >= schedule.length) {
+      // Never having run at all is the likeliest reason nothing answered, and it is the one the operator
+      // can act on. Saying "still running" to someone whose plugin is not enabled sends them to reload a
+      // page that will say the same thing for ever.
+      var neverRan = !setup.version;
+      setStatus(
+        neverRan
+          ? 'No answer — is the plugin enabled? Enable it on the plugin card, then try again.'
+          : pending.action === 'upgrade'
+            ? 'The install did not report back. Reload the dashboard to see which version is running.'
+            : 'Still running — reload the dashboard to see the result.',
+        !neverRan,
+      );
+      finishSetup();
+      return;
+    }
+    var wait = schedule[pending.tries];
+    pending.tries += 1;
+    setTimeout(function () {
+      if (!pending) return;
+      pending.phase = 'reread';
+      // An EMPTY patch. Config writes merge shallowly host-side, so this changes nothing at all while
+      // still making the dashboard re-read — which is the entire job. It used to send the whole form
+      // minus `setup`, and that stale copy overwrote whatever the plugin had just written: a roster
+      // refresh fetched 25 accounts and this put the editor's empty list straight back over them, so the
+      // panel reported success with nothing in the list. Naming keys to strip is how that happened;
+      // sending none cannot go wrong again.
+      parent.postMessage({ type: 'config:save', config: {} }, '*');
+    }, wait);
+  }
+
+  /** What to say once the plugin's answer lands — the next step, not "OK". */
+  function setupDone(action) {
+    if (action === 'test') return setup.testResult || 'Test message sent.';
+    if (action === 'roster') return 'Recipient list updated.';
+    if (action === 'secret') return 'New secret ready — copy it into Seerr.';
+    if (action === 'instances') return 'Instance list updated.';
+    var update = setup.update || {};
+    if (update.available) return 'Version ' + update.latest + ' is available — see the banner.';
+    return update.note ? update.note.charAt(0).toUpperCase() + update.note.slice(1) + '.' : 'Checked.';
+  }
+
+  function finishSetup() {
+    pending = null;
+    saveBtn.disabled = false;
+    refreshBtn.disabled = false;
+    // Repaint without the busy state: on success this reveals the new secret, and on failure or a
+    // give-up it puts the previous one back rather than leaving the field blank for ever.
+    renderSetup();
+  }
+
+  // ── Config in and out ───────────────────────────────────────────────────
+  function populateConfig(config) {
+    var cfg = config || {};
+    SCALARS.forEach(function (key) { el(key).value = cfg[key] === undefined || cfg[key] === null ? '' : String(cfg[key]); });
+
+    // `seerrApiKey` arrives redacted — the host substitutes SECRET_SENTINEL before config reaches
+    // this frame — so the real value comes from the plugin's mirror instead, exactly like the ingress
+    // secret on the Setup tab. Both credentials are then the same control with the same buttons, rather
+    // than one of them being a box that shows three asterisks or nothing at all.
+    var mirrored = cfg.setup && typeof cfg.setup.seerrApiKey === 'string' ? cfg.setup.seerrApiKey : '';
+    apiKeySaved = cfg.seerrApiKey === SECRET_SENTINEL;
+    if (apiKeySaved) el('seerrApiKey').value = mirrored;
+    el('revealApiKey').disabled = el('seerrApiKey').value === '';
+    el('copyApiKey').disabled = el('seerrApiKey').value === '';
+    // Every switch defaults on except debug, matching the manifest's declared defaults.
+    BOOLEANS.forEach(function (key) {
+      var fallback = key !== 'debug';
+      el(key).checked = typeof cfg[key] === 'boolean' ? cfg[key] : fallback;
+    });
+
+    roster = Array.isArray(cfg.seerrRoster) ? cfg.seerrRoster.slice() : [];
+    rosterSyncedAt = typeof cfg.rosterSyncedAt === 'string' ? cfg.rosterSyncedAt : '';
+    refreshToken = typeof cfg.rosterRefreshRequestedAt === 'string' ? cfg.rosterRefreshRequestedAt : '';
+
+    setup = cfg.setup && typeof cfg.setup === 'object' ? cfg.setup : {};
+    // Normally '' — the plugin clears it once the action has run. A non-empty value means an action is
+    // still in flight, and re-sending it verbatim is harmless: the plugin ignores a token it has done.
+    setupToken = typeof cfg.setupRequestedAt === 'string' ? cfg.setupRequestedAt : '';
+    renderSetup();
+
+    routing = {};
+    var stored = cfg.routing && typeof cfg.routing === 'object' ? cfg.routing : {};
+    ROUTED_EVENTS.forEach(function (event) {
+      var row = stored[event] && typeof stored[event] === 'object' ? stored[event] : {};
+      var base = DEFAULT_ROUTING[event];
+      routing[event] = {
+        user: typeof row.user === 'boolean' ? row.user : base.user,
+        admin: typeof row.admin === 'boolean' ? row.admin : base.admin,
+        adminInfo: typeof row.adminInfo === 'boolean' ? row.adminInfo : base.adminInfo
+      };
+    });
+    renderRouting();
+
+    // No `content` key at all is what an install upgraded from 1.20 or earlier looks like, and it was
+    // running with every section on — so absent means on, here and in readContent.
+    var sections = cfg.content && typeof cfg.content === 'object' ? cfg.content : {};
+    CONTENT_SECTIONS.forEach(function (section) {
+      el(section.key).checked = typeof sections[section.key] === 'boolean' ? sections[section.key] : true;
+    });
+
+    var mappings = Array.isArray(cfg.users) ? cfg.users : [];
+    var byId = {};
+    mappings.forEach(function (m) {
+      if (m && m.seerrUserId !== undefined && m.seerrUserId !== null) byId[String(m.seerrUserId)] = m;
+    });
+
+    var known = {};
+    roster.forEach(function (entry) { known[String(entry.id)] = true; });
+    var orphans = mappings
+      .filter(function (m) { return m && m.seerrUserId !== undefined && m.seerrUserId !== null && !known[String(m.seerrUserId)]; })
+      .map(function (m) {
+        return { id: m.seerrUserId, name: m.username || '', email: m.email || '', isAdmin: m.isAdmin === true, missing: true };
+      });
+
+    userRows.innerHTML = '';
+    orphans.concat(roster).forEach(function (entry) {
+      userRows.appendChild(renderPerson(entry, byId[String(entry.id)]));
+    });
+    refreshCounts();
+    applyFilter();
+  }
+
+  function assembleConfig() {
+    var cfg = {};
+    SCALARS.forEach(function (key) { cfg[key] = el(key).value.trim(); });
+    // The field normally holds the real key (from the plugin's mirror), so it saves verbatim. The
+    // fallback matters on an install whose mirror has not been written yet: there the field is empty
+    // while a key IS stored, and an empty string would erase it — the sentinel says "leave it alone".
+    if (cfg.seerrApiKey === '' && apiKeySaved) cfg.seerrApiKey = SECRET_SENTINEL;
+    BOOLEANS.forEach(function (key) { cfg[key] = el(key).checked; });
+    // Only rows the operator actually touched are persisted; an untouched, unticked account would
+    // otherwise write one dead mapping row per Seerr user on every save.
+    cfg.users = currentRows()
+      .map(function (row) { return row.readMapping(); })
+      .filter(function (m) { return m.enabled || m.number !== ''; });
+    // Written back verbatim: the editor never edits these, but dropping them here would erase the cache
+    // on the next save and blank the panel until the next refresh.
+    cfg.seerrRoster = roster;
+    cfg.rosterSyncedAt = rosterSyncedAt;
+    cfg.rosterRefreshRequestedAt = refreshToken;
+    cfg.routing = routing;
+    cfg.content = {};
+    CONTENT_SECTIONS.forEach(function (section) { cfg.content[section.key] = el(section.key).checked; });
+    cfg.setup = setup;
+    cfg.setupRequestedAt = setupToken;
+    return cfg;
+  }
+
+  // Refresh from Seerr cannot fetch anything either: it stamps a new token and saves. The plugin sees the
+  // changed token, fetches the roster, and writes it back.
+  function requestRefresh() {
+    refreshToken = new Date().toISOString();
+    // Same shape as a Setup action, so the same wait-and-repaint applies: the plugin records
+    // `roster|<token>` as its lastAction when the fetch settles, and the list appears in place.
+    requestPlugin('roster|' + refreshToken, 'roster', 'Fetching your Seerr users…');
+  }
+
+  // The host resolves 'system' for us, so this is only ever 'light' or 'dark'. Anything else (including
+  // a host too old to send it) leaves the attribute off, which falls back to the OS preference.
+  function applyTheme(theme) {
+    if (theme === 'light' || theme === 'dark') {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+  }
+
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || typeof data.type !== 'string') return;
+
+    if (data.type === 'config:value') {
+      applyTheme(data.theme);
+      populateConfig(data.config);
+      if (pending) {
+        // `lastAction` echoes the token that produced this state, so it is the one unambiguous signal
+        // that what we are looking at answers THIS press and not the state before it.
+        var landed = setup && setup.lastAction === pending.token;
+        if (landed && setup.error) {
+          setStatus(setup.error, false);
+          finishSetup();
+        } else if (pending.action === 'upgrade') {
+          // An install has two landings, because the worker that starts it does not survive it. The
+          // token appearing means the install STARTED — everything after that is reported by the
+          // replacement, which writes its own version and clears the marker on its first pass. Waiting
+          // for that is the difference between "reload and see" and knowing it worked.
+          if (setup.version === pending.target && !setup.upgradingTo) {
+            installedVersion = pending.target;
+            setStatus('Version ' + installedVersion + ' installed. Reload the dashboard to load it.', true);
+            pending = null;
+            saveBtn.disabled = false;
+            refreshBtn.disabled = false;
+            renderSetup();
+          } else {
+            if (landed && pending.phase === 'action') setStatus('Installing version ' + pending.target + '…', true);
+            waitForSetupResult();
+          }
+        } else if (landed) {
+          setStatus(setupDone(pending.action), true);
+          finishSetup();
+        } else {
+          waitForSetupResult();
+        }
+      }
+    } else if (data.type === 'config:saved') {
+      if (pending && pending.phase === 'action') {
+        waitForSetupResult();
+      } else if (pending && pending.phase === 'reread') {
+        // The dashboard invalidates its plugins query on a successful save but does not await the
+        // refetch, so give it a moment before asking for the value.
+        setTimeout(function () { parent.postMessage({ type: 'config:get' }, '*'); }, 700);
+      } else {
+        setStatus('Saved.', true);
+        saveBtn.disabled = false;
+      }
+    } else if (data.type === 'config:error') {
+      if (pending) finishSetup();
+      refreshBtn.disabled = false;
+      saveBtn.disabled = false;
+      setStatus(data.message || 'Save failed — nothing was changed.', false);
+    }
+  });
+
+  saveBtn.addEventListener('click', function () {
+    // No preconditions. Saving the Options tab used to answer in red about recipients — a different tab's
+    // business, dressed as a failure, after a save that had in fact succeeded. The Recipients tab counts
+    // who will be notified and the health check says the same; neither needs repeating here.
+    var cfg = assembleConfig();
+    saveBtn.disabled = true;
+    setStatus('Saving…', true);
+    parent.postMessage({ type: 'config:save', config: cfg }, '*');
+  });
+
+  el('userFilter').addEventListener('input', applyFilter);
+  el('enabledOnly').addEventListener('click', function () {
+    var on = el('enabledOnly').getAttribute('aria-pressed') === 'true';
+    el('enabledOnly').setAttribute('aria-pressed', on ? 'false' : 'true');
+    applyFilter();
+  });
+  refreshBtn.addEventListener('click', requestRefresh);
+  el('routingReset').addEventListener('click', resetRouting);
+  el('contentReset').addEventListener('click', resetContent);
+
+  /** One reveal behaviour, used by both credential fields — they are the same control. */
+  function bindReveal(buttonId, fieldId, noun) {
+    el(buttonId).addEventListener('click', function () {
+      var field = el(fieldId);
+      var button = el(buttonId);
+      var shown = field.type === 'text';
+      field.type = shown ? 'password' : 'text';
+      button.setAttribute('aria-pressed', shown ? 'false' : 'true');
+      button.setAttribute('aria-label', (shown ? 'Show the ' : 'Hide the ') + noun);
+      setIcon(button, shown ? 'i-eye' : 'i-eye-off');
+    });
+  }
+  bindReveal('revealApiKey', 'seerrApiKey', 'API key');
+
+  el('copyApiKey').addEventListener('click', function () {
+    copyText(el('seerrApiKey').value, el('copyApiKey'), el('seerrApiKey'));
+  });
+  el('copyUrlSeerr').addEventListener('click', function () {
+    copyText(el('seerrUrl').value, el('copyUrlSeerr'), el('seerrUrl'));
+  });
+  el('seerrApiKey').addEventListener('input', function () {
+    var empty = el('seerrApiKey').value === '';
+    el('revealApiKey').disabled = empty;
+    el('copyApiKey').disabled = empty;
+  });
+  el('updateCheckEnabled').addEventListener('change', renderSetup);
+  el('sendTest').addEventListener('click', function () {
+    requestSetup('test', '', 'Sending a test message…');
+  });
+
+  el('checkUpdate').addEventListener('click', function () {
+    requestSetup('update', '', 'Asking GitHub for the latest release…');
+  });
+
+  // Two presses. This replaces the running plugin — config and recipients survive, but WhatsApp
+  // deliveries stop for the few seconds the worker is being swapped, and a sandboxed frame has no
+  // confirm() to fall back on.
+  var armedUpgrade = false;
+  function armInstall(button) {
+    var update = setup.update || {};
+    if (!armedUpgrade) {
+      armedUpgrade = true;
+      setButtonLabel(button, '', 'Press again to install');
+      button.classList.add('armed');
+      setStatus('This replaces the running plugin. Your settings are kept.', false);
+      setTimeout(function () {
+        if (!armedUpgrade) return;
+        armedUpgrade = false;
+        renderSetup();
+        setStatus('', true);
+      }, 8000);
+      return;
+    }
+    armedUpgrade = false;
+    // The version being installed is captured now: the check that named it is about to be replaced by
+    // the new worker's own, and the wait below needs something stable to compare against.
+    requestSetup('upgrade', '', 'Installing version ' + update.latest + '…', update.latest);
+  }
+  el('installUpdate').addEventListener('click', function () { armInstall(el('installUpdate')); });
+  el('installUpdateOptions').addEventListener('click', function () { armInstall(el('installUpdateOptions')); });
+  el('repoLink').addEventListener('click', function (event) { openExternal(event, el('repoLink').href); });
+  el('updateLink').addEventListener('click', function (event) { openExternal(event, el('updateLink').href); });
+
+  parent.postMessage({ type: 'config:get' }, '*');
+})();
+</script>
+</body>
+</html>
