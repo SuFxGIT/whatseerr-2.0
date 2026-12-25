@@ -84,7 +84,7 @@ test('a private address blocked by the SSRF guard gets the variable and the valu
   const result = await probeSeerr({ fetch, baseUrl: 'http://192.168.1.50:5055', apiKey: 'k' });
 
   assert.equal(result.ok, false);
-  assert.match(result.message, /SSRF_ALLOWED_HOSTS=192\.168\.8\.25/, 'name the variable and the value to set');
+  assert.match(result.message, /SSRF_ALLOWED_HOSTS=192\.168\.1\.50/, 'name the variable and the value to set');
   assert.match(result.message, /restart/, 'an env var needs a restart to take effect');
   // The address once, in the sentence that needs it — not again as the guard's own wording.
   assert.doesNotMatch(result.message, /Blocked internal address/);
