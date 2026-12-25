@@ -9,14 +9,25 @@ This repository is a copy of that project, carried under the Whatseerr name so t
 retired [Whatseerr](https://github.com/SuFxGIT/whatseerr) bot have one place to land. The original
 [LICENSE](./LICENSE) and its copyright line are kept exactly as upstream publishes them.
 
-**Go upstream for anything that matters:**
+**Go upstream for the plugin itself:**
 
-- Releases and the installable `seerr-notify.zip` — <https://github.com/Alsharad/openwa-seerr-notify/releases>
-- Issues and bug reports — <https://github.com/Alsharad/openwa-seerr-notify/issues>
-- Ongoing development
+- Ongoing development — <https://github.com/Alsharad/openwa-seerr-notify>
+- Issues and bugs in the plugin — <https://github.com/Alsharad/openwa-seerr-notify/issues>
 
-`manifest.json` still names the upstream repository on purpose: the plugin's own daily update check
-reads it, so an install made from here keeps receiving the author's real releases.
+## Releases, and what that means
+
+This repository cuts its own releases, so `manifest.json` names **this** repository. The plugin bakes
+that value in at build time and its daily update check reads it — an install made from here is
+therefore offered updates from here, not from upstream.
+
+The trade-off, stated plainly: **a new upstream release does not reach anyone until it is mirrored
+here.** Cutting a release is `npm run check` then `gh release create v<x.y.z> seerr-notify.zip`, with
+`manifest.json`, `package.json` and the top `CHANGELOG.md` heading all carrying the same version —
+the build script refuses to package otherwise.
+
+Each release here corresponds to the upstream release of the same version number. The packaged zip is
+not byte-identical to upstream's: this copy repoints the repository URLs and uses a generic example
+LAN address, so its checksum differs.
 
 ## The host
 

@@ -23,7 +23,8 @@ maintained. Instead of WAHA plus a bot container of its own, Whatseerr 2.0 is a 
 > **Credit.** The plugin is the work of **gunslingerkw**, published as
 > [`Alsharad/openwa-seerr-notify`](https://github.com/Alsharad/openwa-seerr-notify) under the MIT
 > licence. This repository is a copy of it under the Whatseerr name, with the original licence and
-> copyright kept intact. Releases, issues and ongoing development live upstream — go there first.
+> copyright kept intact. Ongoing development happens upstream — check there for anything newer than
+> what is released here, and report bugs in the plugin itself to its author.
 
 | | |
 | --- | --- |
@@ -43,7 +44,7 @@ _Ryder and the pups are called to Adventure City._
 
 ## Install
 
-Download `seerr-notify.zip` from [Releases](https://github.com/Alsharad/openwa-seerr-notify/releases),
+Download `seerr-notify.zip` from [Releases](https://github.com/SuFxGIT/whatseerr-2.0/releases),
 then **Plugins → Install plugin** in the dashboard, and enable it. It starts with an empty config — the
 health check on the plugin row tells you what is still missing.
 
@@ -221,7 +222,7 @@ The banner's **Install it** button does this for you. By hand:
 ```bash
 curl -X POST http://<openwa-host>:<port>/api/plugins/seerr-notify/update \
   -H "X-API-Key: <ADMIN_KEY>" -H 'Content-Type: application/json' \
-  -d '{"url":"https://github.com/Alsharad/openwa-seerr-notify/releases/download/v<VERSION>/seerr-notify.zip#sha256=<SHA256>"}'
+  -d '{"url":"https://github.com/SuFxGIT/whatseerr-2.0/releases/download/v<VERSION>/seerr-notify.zip#sha256=<SHA256>"}'
 ```
 
 Use `/update`, not `/install` — uploading a newer zip is rejected with `already installed`, because the
@@ -232,7 +233,7 @@ The `#sha256=` fragment is an integrity pin, required by gateways running `PLUGI
 Get it from GitHub's own asset digest:
 
 ```bash
-gh release view v<VERSION> --repo Alsharad/openwa-seerr-notify \
+gh release view v<VERSION> --repo SuFxGIT/whatseerr-2.0 \
   --json assets --jq '.assets[].digest | sub("^sha256:";"")'
 ```
 

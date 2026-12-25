@@ -1,5 +1,5 @@
 {
-  "name": "openwa-seerr-notify",
+  "name": "whatseerr-2.0",
   "version": "1.22.1",
   "private": true,
   "type": "module",
@@ -16,13 +16,13 @@
   ],
   "author": "gunslingerkw",
   "license": "MIT",
-  "homepage": "https://github.com/Alsharad/openwa-seerr-notify#readme",
+  "homepage": "https://github.com/SuFxGIT/whatseerr-2.0#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Alsharad/openwa-seerr-notify.git"
+    "url": "git+https://github.com/SuFxGIT/whatseerr-2.0.git"
   },
   "bugs": {
-    "url": "https://github.com/Alsharad/openwa-seerr-notify/issues"
+    "url": "https://github.com/SuFxGIT/whatseerr-2.0/issues"
   },
   "engines": {
     "node": ">=22"

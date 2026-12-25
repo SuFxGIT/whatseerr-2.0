@@ -14,10 +14,10 @@ const reply = (status: number, body: unknown): PluginNetResponse => ({
 });
 
 test('a GitHub repository URL reduces to owner/repo', () => {
-  assert.equal(repoSlug('https://github.com/Alsharad/openwa-seerr-notify'), 'Alsharad/openwa-seerr-notify');
-  assert.equal(repoSlug('https://github.com/Alsharad/openwa-seerr-notify.git'), 'Alsharad/openwa-seerr-notify');
-  assert.equal(repoSlug('https://github.com/Alsharad/openwa-seerr-notify/'), 'Alsharad/openwa-seerr-notify');
-  assert.equal(repoSlug('git@github.com:Alsharad/openwa-seerr-notify.git'), 'Alsharad/openwa-seerr-notify');
+  assert.equal(repoSlug('https://github.com/SuFxGIT/whatseerr-2.0'), 'SuFxGIT/whatseerr-2.0');
+  assert.equal(repoSlug('https://github.com/SuFxGIT/whatseerr-2.0.git'), 'SuFxGIT/whatseerr-2.0');
+  assert.equal(repoSlug('https://github.com/SuFxGIT/whatseerr-2.0/'), 'SuFxGIT/whatseerr-2.0');
+  assert.equal(repoSlug('git@github.com:SuFxGIT/whatseerr-2.0.git'), 'SuFxGIT/whatseerr-2.0');
   assert.equal(repoSlug('https://gitlab.com/someone/else'), '', 'only GitHub releases are checked');
   assert.equal(repoSlug(''), '');
 });

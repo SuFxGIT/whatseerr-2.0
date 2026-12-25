@@ -7,8 +7,8 @@
   "description": "Deliver Seerr request and issue notifications over WhatsApp, formatted per recipient.",
   "author": "gunslingerkw",
   "license": "MIT",
-  "homepage": "https://github.com/Alsharad/openwa-seerr-notify",
-  "repository": "https://github.com/Alsharad/openwa-seerr-notify",
+  "homepage": "https://github.com/SuFxGIT/whatseerr-2.0",
+  "repository": "https://github.com/SuFxGIT/whatseerr-2.0",
   "keywords": [
     "overseerr",
     "jellyseerr",
